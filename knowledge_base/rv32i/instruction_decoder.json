@@ -1,0 +1,123 @@
+{
+  "id": "rv32i_instruction_decoder",
+  "name": "RV32I Instruction Decoder",
+  "aliases": ["instruction_decoder", "rv32i_instruction_decoder", "decoder"],
+  "tags": ["rv32i"],
+  "keywords": ["decoder", "opcode", "funct3", "funct7", "rs1", "rs2", "rd", "illegal", "R-type", "I-type", "S-type", "B-type", "U-type", "J-type", "format"],
+  "spec_source": "RISC-V ISA Manual Version 20260421, Vol.I §2.2 §2.3",
+  "norm_rule_refs": ["imm_always_sex"],
+  "validated": true,
+  "description": "RV32I指令译码器：纯组合逻辑，解析32位指令中各字段。识别R/I/S/B/U/J六种格式，输出opcode/rd/funct3/rs1/rs2/funct7字段及非法指令标志。",
+  "ports": [
+    {"name": "instr",        "direction": "input",  "width": "32", "description": "32位指令字"},
+    {"name": "opcode",       "direction": "output", "width": "7",  "description": "inst[6:0]"},
+    {"name": "rd",           "direction": "output", "width": "5",  "description": "inst[11:7]，目标寄存器"},
+    {"name": "funct3",       "direction": "output", "width": "3",  "description": "inst[14:12]"},
+    {"name": "rs1",          "direction": "output", "width": "5",  "description": "inst[19:15]，源寄存器1"},
+    {"name": "rs2",          "direction": "output", "width": "5",  "description": "inst[24:20]，源寄存器2"},
+    {"name": "funct7",       "direction": "output", "width": "7",  "description": "inst[31:25]"},
+    {"name": "illegal_instr","direction": "output", "width": "1",  "description": "opcode不在合法RV32I集合时置1"}
+  ],
+  "timing": "combinational",
+  "format_bit_fields": {
+    "R-type": "inst[31:25]=funct7, inst[24:20]=rs2, inst[19:15]=rs1, inst[14:12]=funct3, inst[11:7]=rd, inst[6:0]=opcode",
+    "I-type": "inst[31:20]=imm[11:0], inst[19:15]=rs1, inst[14:12]=funct3, inst[11:7]=rd, inst[6:0]=opcode",
+    "S-type": "inst[31:25]=imm[11:5], inst[24:20]=rs2, inst[19:15]=rs1, inst[14:12]=funct3, inst[11:7]=imm[4:0], inst[6:0]=opcode",
+    "B-type": "inst[31]=imm[12], inst[30:25]=imm[10:5], inst[24:20]=rs2, inst[19:15]=rs1, inst[14:12]=funct3, inst[11:8]=imm[4:1], inst[7]=imm[11], inst[6:0]=opcode",
+    "U-type": "inst[31:12]=imm[31:12], inst[11:7]=rd, inst[6:0]=opcode",
+    "J-type": "inst[31]=imm[20], inst[30:21]=imm[10:1], inst[20]=imm[11], inst[19:12]=imm[19:12], inst[11:7]=rd, inst[6:0]=opcode"
+  },
+  "legal_opcodes": {
+    "OP":       "7'b0110011",
+    "OP_IMM":   "7'b0010011",
+    "LOAD":     "7'b0000011",
+    "STORE":    "7'b0100011",
+    "BRANCH":   "7'b1100011",
+    "JAL":      "7'b1101111",
+    "JALR":     "7'b1100111",
+    "LUI":      "7'b0110111",
+    "AUIPC":    "7'b0010111",
+    "MISC_MEM": "7'b0001111",
+    "SYSTEM":   "7'b1110011"
+  },
+  "constraints": [
+    "纯组合逻辑，一个周期完成（§2.2）",
+    "opcode、rd、rs1、rs2、funct3、funct7均为直接位切片，无计算",
+    "illegal_instr：opcode不在legal_opcodes列表时置1",
+    "全0指令（0x00000000）和全1指令（0xFFFFFFFF）必须标记illegal_instr=1",
+    "rs2、funct7字段对I/U/J格式无语义意义，但仍输出对应位"
+  ],
+  "rtl_hints": [
+    "assign opcode = instr[6:0]",
+    "assign rd     = instr[11:7]",
+    "assign funct3 = instr[14:12]",
+    "assign rs1    = instr[19:15]",
+    "assign rs2    = instr[24:20]",
+    "assign funct7 = instr[31:25]",
+    "illegal_instr用case(opcode)或一个or-reduce比较表达式"
+  ],
+  "canonical_tests": [
+    {
+      "desc": "R-type ADD: funct7=0000000 funct3=000 opcode=0110011",
+      "source": "§2.4.2 §2.2 R-type format",
+      "inputs": {"instr": "0x00B50533"},
+      "expected": {"opcode": "0b0110011", "funct3": 0, "funct7": 0, "rs1": 10, "rs2": 11, "rd": 10, "illegal_instr": 0},
+      "note": "add a0, a0, a1"
+    },
+    {
+      "desc": "I-type ADDI: imm=1 rs1=x0 rd=x1 opcode=0010011",
+      "source": "§2.4.1 §2.2 I-type format",
+      "inputs": {"instr": "0x00100093"},
+      "expected": {"opcode": "0b0010011", "funct3": 0, "rs1": 0, "rd": 1, "illegal_instr": 0},
+      "note": "addi x1, x0, 1"
+    },
+    {
+      "desc": "U-type LUI: rd=x1 opcode=0110111",
+      "source": "§2.4.1 §2.2 U-type format",
+      "inputs": {"instr": "0x000010B7"},
+      "expected": {"opcode": "0b0110111", "rd": 1, "illegal_instr": 0},
+      "note": "lui x1, 1"
+    },
+    {
+      "desc": "J-type JAL: rd=x1 opcode=1101111",
+      "source": "§2.5.1 §2.3 J-type format",
+      "inputs": {"instr": "0x0040006F"},
+      "expected": {"opcode": "0b1101111", "rd": 0, "illegal_instr": 0},
+      "note": "jal x0, 4"
+    },
+    {
+      "desc": "S-type SW: rs2=x11 rs1=x10 funct3=010 opcode=0100011",
+      "source": "§2.6 §2.2 S-type format",
+      "inputs": {"instr": "0x00B52023"},
+      "expected": {"opcode": "0b0100011", "funct3": 2, "rs1": 10, "rs2": 11, "illegal_instr": 0},
+      "note": "sw x11, 0(x10)"
+    },
+    {
+      "desc": "B-type BEQ: rs1=x1 rs2=x2 funct3=000 opcode=1100011",
+      "source": "§2.5.2 §2.3 B-type format",
+      "inputs": {"instr": "0x00208063"},
+      "expected": {"opcode": "0b1100011", "funct3": 0, "rs1": 1, "rs2": 2, "illegal_instr": 0},
+      "note": "beq x1, x2, 0"
+    },
+    {
+      "desc": "All-zeros instruction is illegal",
+      "source": "§2.2: behavior upon decoding reserved instruction is UNSPECIFIED; illegal_instr=1",
+      "inputs": {"instr": "0x00000000"},
+      "expected": {"illegal_instr": 1}
+    },
+    {
+      "desc": "All-ones instruction is illegal",
+      "source": "§2.2: reserved opcode",
+      "inputs": {"instr": "0xFFFFFFFF"},
+      "expected": {"illegal_instr": 1}
+    }
+  ],
+  "spec_rules": [
+    {"field": "opcode", "norm_rule": "format_R_I_S_B_U_J", "expr": "instr & 0x7F"},
+    {"field": "rd",     "norm_rule": "format_R_I_U_J",     "expr": "(instr >> 7) & 0x1F"},
+    {"field": "funct3", "norm_rule": "format_R_I_S_B",     "expr": "(instr >> 12) & 0x7"},
+    {"field": "rs1",    "norm_rule": "format_R_I_S_B",     "expr": "(instr >> 15) & 0x1F"},
+    {"field": "rs2",    "norm_rule": "format_R_S_B",       "expr": "(instr >> 20) & 0x1F"},
+    {"field": "funct7", "norm_rule": "format_R",           "expr": "(instr >> 25) & 0x7F"}
+  ]
+}

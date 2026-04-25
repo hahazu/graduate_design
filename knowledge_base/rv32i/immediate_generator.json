@@ -1,0 +1,142 @@
+{
+  "id": "rv32i_immediate_generator",
+  "name": "RV32I Immediate Generator",
+  "aliases": ["immediate_generator", "rv32i_immediate_generator", "immgen"],
+  "tags": ["rv32i"],
+  "keywords": ["immediate", "immgen", "sign extend", "I-type", "S-type", "B-type", "U-type", "J-type", "imm_type", "sext", "non-contiguous"],
+  "spec_source": "RISC-V ISA Manual Version 20260421, Vol.I §2.3, Figure 1",
+  "norm_rule_refs": ["imm_always_sex"],
+  "validated": true,
+  "description": "RV32I立即数生成器：纯组合逻辑，根据指令类型（imm_type）从32位指令字中拼装并符号扩展立即数。B-type和J-type字段非连续。sign bit始终为inst[31]。",
+  "ports": [
+    {"name": "instr",    "direction": "input",  "width": "32", "description": "32位指令字"},
+    {"name": "imm_type", "direction": "input",  "width": "3",  "description": "立即数类型：I=0,S=1,B=2,U=3,J=4"},
+    {"name": "imm",      "direction": "output", "width": "32", "description": "符号扩展后的32位立即数"}
+  ],
+  "timing": "combinational",
+  "op_encoding": {
+    "I": "3'd0",
+    "S": "3'd1",
+    "B": "3'd2",
+    "U": "3'd3",
+    "J": "3'd4"
+  },
+  "bit_assembly": {
+    "I": "sext({inst[31:20]}) — 12位符号扩展，sign=inst[31]",
+    "S": "sext({inst[31:25], inst[11:7]}) — 合并两段共12位，sign=inst[31]",
+    "B": "sext({inst[31], inst[7], inst[30:25], inst[11:8], 1'b0}) — 13位，bit0=0，sign=inst[31]",
+    "U": "{inst[31:12], 12'b0} — 上20位直接放高位，低12位清零，无符号扩展",
+    "J": "sext({inst[31], inst[19:12], inst[20], inst[30:21], 1'b0}) — 21位，bit0=0，sign=inst[31]"
+  },
+  "constraints": [
+    "所有立即数符号扩展到32位，sign bit始终为inst[31]（§2.3 imm_always_sex）",
+    "B-type最低位为0（编码2字节对齐偏移）",
+    "J-type最低位为0（编码2字节对齐偏移）",
+    "U-type低12位清零（LUI/AUIPC语义）",
+    "B-type和J-type字段非连续，必须按Figure 1正确拼装",
+    "组合逻辑，一周期完成"
+  ],
+  "rtl_hints": [
+    "I: {{20{instr[31]}}, instr[31:20]}",
+    "S: {{20{instr[31]}}, instr[31:25], instr[11:7]}",
+    "B: {{19{instr[31]}}, instr[31], instr[7], instr[30:25], instr[11:8], 1'b0}",
+    "U: {instr[31:12], 12'b0}",
+    "J: {{11{instr[31]}}, instr[31], instr[19:12], instr[20], instr[30:21], 1'b0}"
+  ],
+  "canonical_tests": [
+    {
+      "desc": "I-type: ADDI x1,x0,1 — imm=1",
+      "source": "§2.3 I-immediate: sext(inst[31:20])",
+      "inputs": {"instr": "0x00100093", "imm_type": 0},
+      "expected": {"imm": 1}
+    },
+    {
+      "desc": "I-type: ADDI x0,x0,-1 — imm=-1 (0xFFFFFFFF)",
+      "source": "§2.3 I-immediate sign extension",
+      "inputs": {"instr": "0xFFF00013", "imm_type": 0},
+      "expected": {"imm": "0xFFFFFFFF"}
+    },
+    {
+      "desc": "I-type: imm=0x7FF (max positive 12-bit)",
+      "source": "§2.3 I-immediate max positive",
+      "inputs": {"instr": "0x7FF00013", "imm_type": 0},
+      "expected": {"imm": 2047}
+    },
+    {
+      "desc": "I-type: imm=0x800 sign-extended = -2048",
+      "source": "§2.3 I-immediate min negative",
+      "inputs": {"instr": "0x80000013", "imm_type": 0},
+      "expected": {"imm": "0xFFFFF800"}
+    },
+    {
+      "desc": "S-type: SW x11, 0(x10) — imm=0",
+      "source": "§2.3 S-immediate: {inst[31:25],inst[11:7]}",
+      "inputs": {"instr": "0x00B52023", "imm_type": 1},
+      "expected": {"imm": 0}
+    },
+    {
+      "desc": "S-type: imm=4 (split across inst[11:7] and inst[31:25])",
+      "source": "§2.3 S-immediate non-trivial split",
+      "inputs": {"instr": "0x00B52223", "imm_type": 1},
+      "expected": {"imm": 4}
+    },
+    {
+      "desc": "B-type: BEQ offset=0 — imm=0",
+      "source": "§2.3 B-immediate: non-contiguous, bit0=0",
+      "inputs": {"instr": "0x00208063", "imm_type": 2},
+      "expected": {"imm": 0}
+    },
+    {
+      "desc": "B-type: BEQ offset=+8 — imm=8",
+      "source": "§2.3 B-immediate: encode multiples of 2",
+      "inputs": {"instr": "0x00208463", "imm_type": 2},
+      "expected": {"imm": 8}
+    },
+    {
+      "desc": "U-type: LUI x1, 1 — imm=0x00001000",
+      "source": "§2.3 U-immediate: inst[31:12]<<12, low 12=0",
+      "inputs": {"instr": "0x000010B7", "imm_type": 3},
+      "expected": {"imm": 4096}
+    },
+    {
+      "desc": "U-type: LUI x1, 0xFFFFF — imm=0xFFFFF000 (negative when treated as signed)",
+      "source": "§2.3 U-immediate max",
+      "inputs": {"instr": "0xFFFFF0B7", "imm_type": 3},
+      "expected": {"imm": "0xFFFFF000"}
+    },
+    {
+      "desc": "J-type: JAL x0, 4 — imm=4",
+      "source": "§2.3 J-immediate: non-contiguous, bit0=0",
+      "inputs": {"instr": "0x0040006F", "imm_type": 4},
+      "expected": {"imm": 4}
+    },
+    {
+      "desc": "J-type: negative offset -4 — imm=0xFFFFFFFC",
+      "source": "§2.3 J-immediate sign extension",
+      "inputs": {"instr": "0xFFDFF06F", "imm_type": 4},
+      "expected": {"imm": "0xFFFFFFFC"}
+    }
+  ],
+  "spec_rules": [
+    {
+      "op_name": "I_IMM", "imm_type": 0, "norm_rule": "imm_always_sex",
+      "expr": "((instr >> 20) | (0xFFFFF800 if (instr >> 31) & 1 else 0)) & 0xFFFFFFFF"
+    },
+    {
+      "op_name": "S_IMM", "imm_type": 1, "norm_rule": "imm_always_sex",
+      "expr": "(((instr >> 25) << 5) | ((instr >> 7) & 0x1F) | (0xFFFFF800 if (instr >> 31) & 1 else 0)) & 0xFFFFFFFF"
+    },
+    {
+      "op_name": "B_IMM", "imm_type": 2, "norm_rule": "imm_always_sex",
+      "expr": "(((instr >> 31) << 12) | (((instr >> 7) & 1) << 11) | (((instr >> 25) & 0x3F) << 5) | (((instr >> 8) & 0xF) << 1) | (0xFFFFE000 if (instr >> 31) & 1 else 0)) & 0xFFFFFFFF"
+    },
+    {
+      "op_name": "U_IMM", "imm_type": 3, "norm_rule": "lui_op",
+      "expr": "(instr & 0xFFFFF000) & 0xFFFFFFFF"
+    },
+    {
+      "op_name": "J_IMM", "imm_type": 4, "norm_rule": "imm_always_sex",
+      "expr": "(((instr >> 31) << 20) | (((instr >> 12) & 0xFF) << 12) | (((instr >> 20) & 1) << 11) | (((instr >> 21) & 0x3FF) << 1) | (0xFFE00000 if (instr >> 31) & 1 else 0)) & 0xFFFFFFFF"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "id": "rv32i_controller_fsm",
+  "name": "RV32I Single-Cycle Controller",
+  "aliases": ["controller_fsm", "rv32i_controller_fsm", "controller"],
+  "tags": ["rv32i"],
+  "keywords": ["controller", "control", "opcode", "reg_write", "mem_read", "mem_write", "branch", "jump", "alu_src", "mem_to_reg", "single-cycle", "datapath"],
+  "spec_source": "RISC-V ISA Manual Version 20260421, Vol.I §2.4 §2.5 §2.6",
+  "norm_rule_refs": ["add_op", "addi_op", "lui_op", "auipc_op", "jal_op", "jalr_op", "beq_op", "bne_op", "blt_op", "bge_op", "lw_op", "sw_op"],
+  "validated": true,
+  "description": "RV32I单周期控制器：纯组合逻辑，根据opcode输出数据通路控制信号。mem_to_reg 2位：00=ALU结果，01=内存读，10=PC+4（JAL/JALR），11=PC+U-imm（AUIPC）。",
+  "ports": [
+    {"name": "opcode",    "direction": "input",  "width": "7",  "description": "指令opcode字段inst[6:0]"},
+    {"name": "reg_write", "direction": "output", "width": "1",  "description": "寄存器文件写使能"},
+    {"name": "mem_read",  "direction": "output", "width": "1",  "description": "数据内存读使能"},
+    {"name": "mem_write", "direction": "output", "width": "1",  "description": "数据内存写使能"},
+    {"name": "branch",    "direction": "output", "width": "1",  "description": "条件分支指令标志"},
+    {"name": "jump",      "direction": "output", "width": "1",  "description": "无条件跳转标志（JAL/JALR）"},
+    {"name": "alu_src",   "direction": "output", "width": "1",  "description": "ALU B操作数来源：0=rs2，1=立即数"},
+    {"name": "mem_to_reg","direction": "output", "width": "2",  "description": "写回来源：00=ALU，01=Memory，10=PC+4，11=PC+U-imm"}
+  ],
+  "timing": "combinational",
+  "opcode_table": {
+    "OP":       {"value": "7'b0110011", "reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 0, "mem_to_reg": "2'b00"},
+    "OP_IMM":   {"value": "7'b0010011", "reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": "2'b00"},
+    "LOAD":     {"value": "7'b0000011", "reg_write": 1, "mem_read": 1, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": "2'b01"},
+    "STORE":    {"value": "7'b0100011", "reg_write": 0, "mem_read": 0, "mem_write": 1, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": "2'b00"},
+    "BRANCH":   {"value": "7'b1100011", "reg_write": 0, "mem_read": 0, "mem_write": 0, "branch": 1, "jump": 0, "alu_src": 0, "mem_to_reg": "2'b00"},
+    "JAL":      {"value": "7'b1101111", "reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 1, "alu_src": 0, "mem_to_reg": "2'b10"},
+    "JALR":     {"value": "7'b1100111", "reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 1, "alu_src": 1, "mem_to_reg": "2'b10"},
+    "LUI":      {"value": "7'b0110111", "reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": "2'b00"},
+    "AUIPC":    {"value": "7'b0010111", "reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": "2'b11"},
+    "MISC_MEM": {"value": "7'b0001111", "reg_write": 0, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 0, "mem_to_reg": "2'b00"},
+    "SYSTEM":   {"value": "7'b1110011", "reg_write": 0, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 0, "mem_to_reg": "2'b00"},
+    "UNKNOWN":  {"value": "default",    "reg_write": 0, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 0, "mem_to_reg": "2'b00"}
+  },
+  "constraints": [
+    "纯组合逻辑，case(opcode)实现",
+    "未知opcode所有控制信号清零，防止数据通路误操作",
+    "mem_to_reg=10时写回PC+4（JAL/JALR链接地址）",
+    "mem_to_reg=11时写回PC+U-imm（AUIPC结果）"
+  ],
+  "rtl_hints": [
+    "always_comb + case(opcode)，开头设default所有信号=0",
+    "mem_to_reg必须2位宽以区分4种写回路径"
+  ],
+  "canonical_tests": [
+    {
+      "desc": "OP: R-type ALU, reg_write=1 alu_src=0",
+      "source": "§2.4.2 R-type opcode=0110011",
+      "inputs": {"opcode": "0b0110011"},
+      "expected": {"reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 0, "mem_to_reg": 0}
+    },
+    {
+      "desc": "OP_IMM: I-type ALU, reg_write=1 alu_src=1",
+      "source": "§2.4.1 I-type opcode=0010011",
+      "inputs": {"opcode": "0b0010011"},
+      "expected": {"reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": 0}
+    },
+    {
+      "desc": "LOAD: reg_write=1 mem_read=1 alu_src=1 mem_to_reg=01",
+      "source": "§2.6 LOAD opcode=0000011",
+      "inputs": {"opcode": "0b0000011"},
+      "expected": {"reg_write": 1, "mem_read": 1, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": 1}
+    },
+    {
+      "desc": "STORE: mem_write=1 alu_src=1 reg_write=0",
+      "source": "§2.6 STORE opcode=0100011",
+      "inputs": {"opcode": "0b0100011"},
+      "expected": {"reg_write": 0, "mem_read": 0, "mem_write": 1, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": 0}
+    },
+    {
+      "desc": "BRANCH: branch=1 all others 0",
+      "source": "§2.5.2 BRANCH opcode=1100011",
+      "inputs": {"opcode": "0b1100011"},
+      "expected": {"reg_write": 0, "mem_read": 0, "mem_write": 0, "branch": 1, "jump": 0, "alu_src": 0, "mem_to_reg": 0}
+    },
+    {
+      "desc": "JAL: jump=1 reg_write=1 mem_to_reg=10",
+      "source": "§2.5.1 JAL opcode=1101111",
+      "inputs": {"opcode": "0b1101111"},
+      "expected": {"reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 1, "alu_src": 0, "mem_to_reg": 2}
+    },
+    {
+      "desc": "JALR: jump=1 reg_write=1 alu_src=1 mem_to_reg=10",
+      "source": "§2.5.1 JALR opcode=1100111",
+      "inputs": {"opcode": "0b1100111"},
+      "expected": {"reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 1, "alu_src": 1, "mem_to_reg": 2}
+    },
+    {
+      "desc": "LUI: reg_write=1 alu_src=1 mem_to_reg=00",
+      "source": "§2.4.1 LUI opcode=0110111",
+      "inputs": {"opcode": "0b0110111"},
+      "expected": {"reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": 0}
+    },
+    {
+      "desc": "AUIPC: reg_write=1 alu_src=1 mem_to_reg=11",
+      "source": "§2.4.1 AUIPC opcode=0010111",
+      "inputs": {"opcode": "0b0010111"},
+      "expected": {"reg_write": 1, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 1, "mem_to_reg": 3}
+    },
+    {
+      "desc": "Unknown opcode: all control signals=0",
+      "source": "防止数据通路误操作",
+      "inputs": {"opcode": "0b0000000"},
+      "expected": {"reg_write": 0, "mem_read": 0, "mem_write": 0, "branch": 0, "jump": 0, "alu_src": 0, "mem_to_reg": 0}
+    }
+  ],
+  "spec_rules": [
+    {"op_name": "OP",       "opcode": 51,  "norm_rule": "add_op",   "signals": {"reg_write":1,"mem_read":0,"mem_write":0,"branch":0,"jump":0,"alu_src":0,"mem_to_reg":0}},
+    {"op_name": "OP_IMM",   "opcode": 19,  "norm_rule": "addi_op",  "signals": {"reg_write":1,"mem_read":0,"mem_write":0,"branch":0,"jump":0,"alu_src":1,"mem_to_reg":0}},
+    {"op_name": "LOAD",     "opcode": 3,   "norm_rule": "lw_op",    "signals": {"reg_write":1,"mem_read":1,"mem_write":0,"branch":0,"jump":0,"alu_src":1,"mem_to_reg":1}},
+    {"op_name": "STORE",    "opcode": 35,  "norm_rule": "sw_op",    "signals": {"reg_write":0,"mem_read":0,"mem_write":1,"branch":0,"jump":0,"alu_src":1,"mem_to_reg":0}},
+    {"op_name": "BRANCH",   "opcode": 99,  "norm_rule": "beq_op",   "signals": {"reg_write":0,"mem_read":0,"mem_write":0,"branch":1,"jump":0,"alu_src":0,"mem_to_reg":0}},
+    {"op_name": "JAL",      "opcode": 111, "norm_rule": "jal_op",   "signals": {"reg_write":1,"mem_read":0,"mem_write":0,"branch":0,"jump":1,"alu_src":0,"mem_to_reg":2}},
+    {"op_name": "JALR",     "opcode": 103, "norm_rule": "jalr_op",  "signals": {"reg_write":1,"mem_read":0,"mem_write":0,"branch":0,"jump":1,"alu_src":1,"mem_to_reg":2}},
+    {"op_name": "LUI",      "opcode": 55,  "norm_rule": "lui_op",   "signals": {"reg_write":1,"mem_read":0,"mem_write":0,"branch":0,"jump":0,"alu_src":1,"mem_to_reg":0}},
+    {"op_name": "AUIPC",    "opcode": 23,  "norm_rule": "auipc_op", "signals": {"reg_write":1,"mem_read":0,"mem_write":0,"branch":0,"jump":0,"alu_src":1,"mem_to_reg":3}},
+    {"op_name": "MISC_MEM", "opcode": 15,  "norm_rule": "fence_op", "signals": {"reg_write":0,"mem_read":0,"mem_write":0,"branch":0,"jump":0,"alu_src":0,"mem_to_reg":0}},
+    {"op_name": "SYSTEM",   "opcode": 115, "norm_rule": "ecall_op", "signals": {"reg_write":0,"mem_read":0,"mem_write":0,"branch":0,"jump":0,"alu_src":0,"mem_to_reg":0}}
+  ]
+}

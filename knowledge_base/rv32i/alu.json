@@ -1,0 +1,131 @@
+{
+  "id": "rv32i_alu",
+  "name": "RV32I ALU",
+  "aliases": ["alu", "rv32i_alu"],
+  "tags": ["rv32i"],
+  "keywords": ["alu", "add", "sub", "and", "or", "xor", "sll", "srl", "sra", "slt", "sltu", "shift", "compare", "funct3", "funct7", "zero"],
+  "spec_source": "RISC-V ISA Manual Version 20260421, Vol.I §2.4.2",
+  "norm_rule_refs": ["add_op", "add_overflow", "sub_op", "sub_overflow", "slt_op", "sltu_op", "and_op", "or_op", "xor_op", "sll_op", "srl_op", "sra_op"],
+  "validated": true,
+  "description": "32位整数ALU，实现RV32I全部10种运算。op为4位编码{funct7[5],funct3[2:0]}，bit3=1区分ADD/SUB和SRL/SRA。所有结果掩码到32位，zero=1表示result==0。",
+  "ports": [
+    {"name": "op",     "direction": "input",  "width": "4",  "description": "{funct7[5], funct3[2:0]}：bit3=1选SUB或SRA"},
+    {"name": "a",      "direction": "input",  "width": "32", "description": "操作数A（32位，无符号传入）"},
+    {"name": "b",      "direction": "input",  "width": "32", "description": "操作数B（32位，无符号传入，移位量取b[4:0]）"},
+    {"name": "result", "direction": "output", "width": "32", "description": "运算结果，截断到32位"},
+    {"name": "zero",   "direction": "output", "width": "1",  "description": "result==32'b0时为1"}
+  ],
+  "op_encoding": {
+    "ADD":  "4'b0000",
+    "SLL":  "4'b0001",
+    "SLT":  "4'b0010",
+    "SLTU": "4'b0011",
+    "XOR":  "4'b0100",
+    "SRL":  "4'b0101",
+    "OR":   "4'b0110",
+    "AND":  "4'b0111",
+    "SUB":  "4'b1000",
+    "SRA":  "4'b1101"
+  },
+  "timing": "combinational",
+  "constraints": [
+    "移位量取b[4:0]，忽略高位（§2.4.2 sll_op/srl_op/sra_op）",
+    "SLT有符号比较，SLTU无符号比较（§2.4.2 slt_op/sltu_op）",
+    "ADD/SUB溢出忽略，仅保留低32位（§2.4.2 add_overflow/sub_overflow）",
+    "SRA算术右移，填充符号位（§2.4.2 sra_op）",
+    "非法op（op_val不在0-8,13范围内）：result=0，zero=1",
+    "always_comb必须有default分支，防止latch推断"
+  ],
+  "rtl_hints": [
+    "always_comb开头设default: result=32'b0",
+    "SLT使用$signed(a) < $signed(b)",
+    "SRA使用$signed(a) >>> shamt（shamt=b[4:0]）",
+    "zero = (result == 32'b0)"
+  ],
+  "canonical_tests": [
+    {
+      "desc": "ADD overflow wraps to 0",
+      "source": "§2.4.2 add_overflow: 溢出忽略取低XLEN位",
+      "inputs": {"op": 0, "a": "0xFFFFFFFF", "b": 1},
+      "expected": {"result": "0x00000000", "zero": 1}
+    },
+    {
+      "desc": "ADD zero+zero=0",
+      "source": "§2.4.2 add_op",
+      "inputs": {"op": 0, "a": 0, "b": 0},
+      "expected": {"result": 0, "zero": 1}
+    },
+    {
+      "desc": "SUB borrow: 0-1=0xFFFFFFFF",
+      "source": "§2.4.2 sub_op: 减rs2 from rs1",
+      "inputs": {"op": 8, "a": 0, "b": 1},
+      "expected": {"result": "0xFFFFFFFF", "zero": 0}
+    },
+    {
+      "desc": "SLT signed: -1 < 0 yields 1",
+      "source": "§2.4.2 slt_op: signed compare",
+      "inputs": {"op": 2, "a": "0xFFFFFFFF", "b": 0},
+      "expected": {"result": 1, "zero": 0}
+    },
+    {
+      "desc": "SLT signed: 0 < -1 yields 0",
+      "source": "§2.4.2 slt_op",
+      "inputs": {"op": 2, "a": 0, "b": "0xFFFFFFFF"},
+      "expected": {"result": 0, "zero": 1}
+    },
+    {
+      "desc": "SLTU unsigned: 0xFFFFFFFF NOT < 0",
+      "source": "§2.4.2 sltu_op: unsigned compare",
+      "inputs": {"op": 3, "a": "0xFFFFFFFF", "b": 0},
+      "expected": {"result": 0, "zero": 1}
+    },
+    {
+      "desc": "SLTU unsigned: 0 < 0xFFFFFFFF yields 1",
+      "source": "§2.4.2 sltu_op",
+      "inputs": {"op": 3, "a": 0, "b": "0xFFFFFFFF"},
+      "expected": {"result": 1, "zero": 0}
+    },
+    {
+      "desc": "SLL shamt=31: 1 << 31 = 0x80000000",
+      "source": "§2.4.2 sll_op: shift amount from lower 5 bits of rs2",
+      "inputs": {"op": 1, "a": 1, "b": 31},
+      "expected": {"result": "0x80000000", "zero": 0}
+    },
+    {
+      "desc": "SLL shamt upper bits ignored: b=0x3F gives shamt=31",
+      "source": "§2.4.2 sll_op: 移位量取b[4:0]",
+      "inputs": {"op": 1, "a": 1, "b": "0x3F"},
+      "expected": {"result": "0x80000000", "zero": 0}
+    },
+    {
+      "desc": "SRL logical right: 0x80000000 >> 31 = 1",
+      "source": "§2.4.2 srl_op: logical right shift zeros into upper bits",
+      "inputs": {"op": 5, "a": "0x80000000", "b": 31},
+      "expected": {"result": 1, "zero": 0}
+    },
+    {
+      "desc": "SRA arithmetic right: 0x80000000 >> 31 = 0xFFFFFFFF",
+      "source": "§2.4.2 sra_op: arithmetic right shift copies sign bit",
+      "inputs": {"op": 13, "a": "0x80000000", "b": 31},
+      "expected": {"result": "0xFFFFFFFF", "zero": 0}
+    },
+    {
+      "desc": "XOR self-inverse: a^a=0",
+      "source": "§2.4.2 xor_op: bitwise XOR",
+      "inputs": {"op": 4, "a": "0xDEADBEEF", "b": "0xDEADBEEF"},
+      "expected": {"result": 0, "zero": 1}
+    }
+  ],
+  "spec_rules": [
+    {"op_name": "ADD",  "op_val": 0,  "norm_rule": "add_op",   "expr": "(a + b) & 0xFFFFFFFF"},
+    {"op_name": "SLL",  "op_val": 1,  "norm_rule": "sll_op",   "expr": "(a << (b & 0x1F)) & 0xFFFFFFFF"},
+    {"op_name": "SLT",  "op_val": 2,  "norm_rule": "slt_op",   "expr": "1 if ctypes.c_int32(a).value < ctypes.c_int32(b).value else 0"},
+    {"op_name": "SLTU", "op_val": 3,  "norm_rule": "sltu_op",  "expr": "1 if a < b else 0"},
+    {"op_name": "XOR",  "op_val": 4,  "norm_rule": "xor_op",   "expr": "a ^ b"},
+    {"op_name": "SRL",  "op_val": 5,  "norm_rule": "srl_op",   "expr": "(a >> (b & 0x1F)) & 0xFFFFFFFF"},
+    {"op_name": "OR",   "op_val": 6,  "norm_rule": "or_op",    "expr": "a | b"},
+    {"op_name": "AND",  "op_val": 7,  "norm_rule": "and_op",   "expr": "a & b"},
+    {"op_name": "SUB",  "op_val": 8,  "norm_rule": "sub_op",   "expr": "(a - b) & 0xFFFFFFFF"},
+    {"op_name": "SRA",  "op_val": 13, "norm_rule": "sra_op",   "expr": "(ctypes.c_int32(a).value >> (b & 0x1F)) & 0xFFFFFFFF"}
+  ]
+}

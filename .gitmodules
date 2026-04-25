@@ -1,0 +1,9 @@
+[submodule "reference/RTL-Coder"]
+	path = reference/RTL-Coder
+	url = https://github.com/hkust-zhiyao/RTL-Coder.git
+[submodule "reference/VerilogCoder"]
+	path = reference/VerilogCoder
+	url = https://github.com/NVlabs/VerilogCoder
+[submodule "reference/verilog-eval"]
+	path = reference/verilog-eval
+	url = https://github.com/NVlabs/verilog-eval.git

@@ -1,0 +1,84 @@
+{
+  "id": "rv32i_register_file",
+  "name": "RV32I Register File",
+  "aliases": ["register_file", "rv32i_register_file", "regfile"],
+  "tags": ["rv32i"],
+  "keywords": ["register", "regfile", "x0", "rs1", "rs2", "rd", "we", "read", "write", "dual read", "synchronous", "asynchronous reset", "zero register"],
+  "spec_source": "RISC-V ISA Manual Version 20260421, Vol.I §2.1",
+  "norm_rule_refs": ["rv32i_xreg_sz", "x0eq0", "rv32i_other_xregs"],
+  "validated": true,
+  "description": "RV32I通用寄存器文件：32×32位寄存器（x0-x31）。x0硬连零，写x0无效。双路组合读端口，单路同步写端口（posedge clk）。rst_n低有效异步复位全部清零。",
+  "ports": [
+    {"name": "clk",    "direction": "input",  "width": "1",  "description": "时钟，上升沿触发写操作"},
+    {"name": "rst_n",  "direction": "input",  "width": "1",  "description": "低有效异步复位，将全部寄存器清零"},
+    {"name": "we",     "direction": "input",  "width": "1",  "description": "写使能"},
+    {"name": "waddr",  "direction": "input",  "width": "5",  "description": "写地址（rd），0-31"},
+    {"name": "wdata",  "direction": "input",  "width": "32", "description": "写数据"},
+    {"name": "raddr1", "direction": "input",  "width": "5",  "description": "读端口1地址（rs1）"},
+    {"name": "raddr2", "direction": "input",  "width": "5",  "description": "读端口2地址（rs2）"},
+    {"name": "rdata1", "direction": "output", "width": "32", "description": "读端口1数据，组合输出"},
+    {"name": "rdata2", "direction": "output", "width": "32", "description": "读端口2数据，组合输出"}
+  ],
+  "timing": "sequential",
+  "clocking": {
+    "clock": "clk",
+    "reset": "rst_n",
+    "reset_polarity": "active_low",
+    "reset_type": "asynchronous"
+  },
+  "constraints": [
+    "x0硬连零：读x0始终返回0，写x0无效（§2.1 x0eq0）",
+    "写端口同步（posedge clk触发），读端口组合（零延迟，无寄存器）",
+    "同周期写读同地址（rd==rs1或rd==rs2）：读到旧值，下一周期读到新值",
+    "32×32位寄存器（§2.1 rv32i_xreg_sz）",
+    "rst_n低有效异步复位所有寄存器清零"
+  ],
+  "rtl_hints": [
+    "reg [31:0] regs [0:31]；写：always_ff @(posedge clk or negedge rst_n)",
+    "写时加 if (waddr != 5'b0) 守卫",
+    "读：assign rdata1 = (raddr1 == 5'b0) ? 32'b0 : regs[raddr1]",
+    "复位：for (int i=0; i<32; i++) regs[i] <= 32'b0"
+  ],
+  "op_types": ["write", "read", "write_x0", "dual_read", "write_then_read"],
+  "canonical_tests": [
+    {
+      "desc": "write x0 ignored: x0 always reads 0",
+      "source": "§2.1 x0eq0: Register x0 is hardwired with all bits equal to 0",
+      "op": "write_x0",
+      "inputs": {"we": 1, "waddr": 0, "wdata": "0xDEADBEEF", "raddr1": 0},
+      "expected": {"rdata1": 0}
+    },
+    {
+      "desc": "write rd=5 then read rs1=5 returns written value (next cycle)",
+      "source": "§2.1 rv32i_other_xregs: x1-x31 hold values written",
+      "op": "write_then_read",
+      "inputs": {"we": 1, "waddr": 5, "wdata": "0x12345678", "raddr1": 5},
+      "expected": {"rdata1": "0x12345678"}
+    },
+    {
+      "desc": "write rd=1 read rs1=2 (different addr) returns old/unrelated value",
+      "source": "§2.1 general register semantics",
+      "op": "write",
+      "inputs": {"we": 1, "waddr": 1, "wdata": "0xABCDEF01", "raddr1": 2},
+      "note": "rdata1 unaffected by write to rd=1"
+    },
+    {
+      "desc": "dual read: rs1 and rs2 return independent values",
+      "source": "§2.1: two read ports",
+      "op": "dual_read",
+      "inputs": {"raddr1": 1, "raddr2": 2},
+      "note": "rdata1 and rdata2 independently addressable"
+    },
+    {
+      "desc": "reset clears all registers to 0",
+      "source": "§2.1: reset behavior",
+      "op": "reset",
+      "expected": {"rdata1_after_reset": 0, "rdata2_after_reset": 0}
+    }
+  ],
+  "spec_rules": [
+    {"op_name": "READ_X0",  "norm_rule": "x0eq0",              "expr": "0"},
+    {"op_name": "READ",     "norm_rule": "rv32i_other_xregs",  "expr": "regs[addr] & 0xFFFFFFFF"},
+    {"op_name": "WRITE_GUARD", "norm_rule": "x0eq0",           "expr": "0 if waddr == 0 else wdata & 0xFFFFFFFF"}
+  ]
+}

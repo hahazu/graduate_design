@@ -1,0 +1,17 @@
+[
+  {
+    "index": 1,
+    "prompt": "基础：实现一个 RV32I ALU，支持加减、与或异或和非法操作码默认清零。",
+    "source": "prompts.md"
+  },
+  {
+    "index": 2,
+    "prompt": "进阶：实现一个 32 位 RV32I ALU，输入为两个 32 位操作数 a、b 和 4 位 op，支持 ADD、SUB、AND、OR、XOR、SLL、SRL、SRA、SLT、SLTU 十种运算，并输出一位 zero 标志表示结果是否为零。",
+    "source": "prompts.md"
+  },
+  {
+    "index": 3,
+    "prompt": "边界：实现 RV32I ALU，支持全部十种运算；移位量取 b 的低 5 位，SLT 作有符号比较，SLTU 作无符号比较，非法 op 时结果清零且 zero=1。",
+    "source": "prompts.md"
+  }
+]

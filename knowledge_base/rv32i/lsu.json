@@ -1,0 +1,134 @@
+{
+  "id": "rv32i_lsu",
+  "name": "RV32I Load/Store Unit",
+  "aliases": ["lsu", "rv32i_lsu", "load_store_unit"],
+  "tags": ["rv32i"],
+  "keywords": ["lsu", "load", "store", "LB", "LH", "LW", "LBU", "LHU", "SB", "SH", "SW", "funct3", "misalign", "sign extend", "zero extend", "effective address", "byte enable"],
+  "spec_source": "RISC-V ISA Manual Version 20260421, Vol.I §2.6",
+  "norm_rule_refs": ["ldst_ea", "lw_op", "lh_op", "lhu_op", "lb_op", "lbu_op", "sw_op", "sh_op", "sb_op", "ldst_no_exc_aligned", "MISALIGNED_LDST_EEI_DEPENDENT_BEHAVIOR", "ldst_little_endian_op"],
+  "validated": true,
+  "description": "RV32I Load/Store单元：支持LB/LH/LW/LBU/LHU（加载）和SB/SH/SW（存储）。有效地址=rs1+sext(imm)。小端序。自然对齐不产生异常；非对齐访问输出misalign信号。",
+  "ports": [
+    {"name": "clk",           "direction": "input",  "width": "1",  "description": "时钟"},
+    {"name": "rst_n",         "direction": "input",  "width": "1",  "description": "低有效复位"},
+    {"name": "mem_en",        "direction": "input",  "width": "1",  "description": "内存操作使能"},
+    {"name": "mem_we",        "direction": "input",  "width": "1",  "description": "写使能：1=store，0=load"},
+    {"name": "funct3",        "direction": "input",  "width": "3",  "description": "操作类型：LB=000,LH=001,LW=010,LBU=100,LHU=101,SB=000,SH=001,SW=010"},
+    {"name": "addr",          "direction": "input",  "width": "32", "description": "有效地址（rs1+sext(imm)）"},
+    {"name": "wdata",         "direction": "input",  "width": "32", "description": "存储数据（来自rs2低位）"},
+    {"name": "rdata",         "direction": "output", "width": "32", "description": "加载结果（符号/零扩展到32位）"},
+    {"name": "addr_misaligned","direction": "output", "width": "1",  "description": "地址未对齐时置1"},
+    {"name": "ready",         "direction": "output", "width": "1",  "description": "操作完成（同步输出）"}
+  ],
+  "timing": "sequential",
+  "clocking": {
+    "clock": "clk",
+    "reset": "rst_n",
+    "reset_polarity": "active_low",
+    "reset_type": "asynchronous"
+  },
+  "funct3_table": {
+    "LB":  {"value": "3'b000", "op": "load",  "width": 1, "extend": "signed"},
+    "LH":  {"value": "3'b001", "op": "load",  "width": 2, "extend": "signed"},
+    "LW":  {"value": "3'b010", "op": "load",  "width": 4, "extend": "none"},
+    "LBU": {"value": "3'b100", "op": "load",  "width": 1, "extend": "unsigned"},
+    "LHU": {"value": "3'b101", "op": "load",  "width": 2, "extend": "unsigned"},
+    "SB":  {"value": "3'b000", "op": "store", "width": 1},
+    "SH":  {"value": "3'b001", "op": "store", "width": 2},
+    "SW":  {"value": "3'b010", "op": "store", "width": 4}
+  },
+  "alignment_rules": {
+    "LB/SB": "任意字节地址，无对齐要求",
+    "LH/LHU/SH": "2字节对齐：addr[0]==0，否则addr_misaligned=1",
+    "LW/SW": "4字节对齐：addr[1:0]==2'b00，否则addr_misaligned=1"
+  },
+  "constraints": [
+    "有效地址由调用方提供（rs1+sext(imm)已在外部计算）（§2.6 ldst_ea）",
+    "LW加载32位（§2.6 lw_op）",
+    "LH加载16位符号扩展到32位（§2.6 lh_op）",
+    "LHU加载16位零扩展到32位（§2.6 lhu_op）",
+    "LB加载8位符号扩展（§2.6 lb_op）",
+    "LBU加载8位零扩展（§2.6 lbu_op）",
+    "SW/SH/SB分别写32/16/8位到rs2低位（§2.6 sw_op/sh_op/sb_op）",
+    "自然对齐不产生misalign异常（§2.6 ldst_no_exc_aligned）",
+    "LH/LHU/SH奇地址：addr_misaligned=1，不发起内存访问",
+    "LW/SW非4字节对齐：addr_misaligned=1，不发起内存访问",
+    "小端序：LSB在最低字节地址（§2.6 ldst_little_endian_op）"
+  ],
+  "rtl_hints": [
+    "misalign检测：LH/LHU/SH用addr[0]，LW/SW用|addr[1:0]",
+    "LH符号扩展：{{16{mem_data[15]}}, mem_data[15:0]}",
+    "LB符号扩展：{{24{mem_data[7]}},  mem_data[7:0]}",
+    "addr_misaligned时抑制ready信号",
+    "funct3 bit2区分有符号（0xx）和无符号（1xx）加载"
+  ],
+  "canonical_tests": [
+    {
+      "desc": "LW aligned: load 32-bit from aligned address",
+      "source": "§2.6 lw_op + ldst_no_exc_aligned",
+      "inputs": {"mem_en": 1, "mem_we": 0, "funct3": "0b010", "addr": "0x00000004"},
+      "expected": {"addr_misaligned": 0}
+    },
+    {
+      "desc": "LH signed: 0x8001 -> 0xFFFF8001",
+      "source": "§2.6 lh_op: sign-extends to 32 bits",
+      "mem_data_at_addr": "0x8001",
+      "inputs": {"mem_en": 1, "mem_we": 0, "funct3": "0b001", "addr": "0x00000002"},
+      "expected": {"rdata": "0xFFFF8001", "addr_misaligned": 0}
+    },
+    {
+      "desc": "LHU unsigned: 0x8001 -> 0x00008001",
+      "source": "§2.6 lhu_op: zero-extends to 32 bits",
+      "mem_data_at_addr": "0x8001",
+      "inputs": {"mem_en": 1, "mem_we": 0, "funct3": "0b101", "addr": "0x00000002"},
+      "expected": {"rdata": "0x00008001", "addr_misaligned": 0}
+    },
+    {
+      "desc": "LB signed: 0x81 -> 0xFFFFFF81",
+      "source": "§2.6 lb_op",
+      "mem_data_at_addr": "0x81",
+      "inputs": {"mem_en": 1, "mem_we": 0, "funct3": "0b000", "addr": "0x00000001"},
+      "expected": {"rdata": "0xFFFFFF81", "addr_misaligned": 0}
+    },
+    {
+      "desc": "LBU unsigned: 0x81 -> 0x00000081",
+      "source": "§2.6 lbu_op",
+      "mem_data_at_addr": "0x81",
+      "inputs": {"mem_en": 1, "mem_we": 0, "funct3": "0b100", "addr": "0x00000001"},
+      "expected": {"rdata": "0x00000081", "addr_misaligned": 0}
+    },
+    {
+      "desc": "LH misaligned odd address: addr_misaligned=1",
+      "source": "§2.6 MISALIGNED_LDST_EEI_DEPENDENT_BEHAVIOR: 设计选择输出misalign信号",
+      "inputs": {"mem_en": 1, "mem_we": 0, "funct3": "0b001", "addr": "0x00000001"},
+      "expected": {"addr_misaligned": 1}
+    },
+    {
+      "desc": "LW misaligned 2-byte aligned but not 4: addr_misaligned=1",
+      "source": "§2.6 MISALIGNED_LDST_EEI_DEPENDENT_BEHAVIOR",
+      "inputs": {"mem_en": 1, "mem_we": 0, "funct3": "0b010", "addr": "0x00000002"},
+      "expected": {"addr_misaligned": 1}
+    },
+    {
+      "desc": "SW aligned: no misalign",
+      "source": "§2.6 sw_op + ldst_no_exc_aligned",
+      "inputs": {"mem_en": 1, "mem_we": 1, "funct3": "0b010", "addr": "0x00000008"},
+      "expected": {"addr_misaligned": 0}
+    },
+    {
+      "desc": "SB any address: no alignment requirement",
+      "source": "§2.6 sb_op: byte stores have no alignment constraint",
+      "inputs": {"mem_en": 1, "mem_we": 1, "funct3": "0b000", "addr": "0x00000003"},
+      "expected": {"addr_misaligned": 0}
+    }
+  ],
+  "spec_rules": [
+    {"op_name": "LB_RDATA",  "mem_we": 0, "funct3": 0, "norm_rule": "lb_op",   "expr": "(mem_byte & 0xFF) | (0xFFFFFF00 if (mem_byte >> 7) & 1 else 0)"},
+    {"op_name": "LH_RDATA",  "mem_we": 0, "funct3": 1, "norm_rule": "lh_op",   "expr": "(mem_half & 0xFFFF) | (0xFFFF0000 if (mem_half >> 15) & 1 else 0)"},
+    {"op_name": "LW_RDATA",  "mem_we": 0, "funct3": 2, "norm_rule": "lw_op",   "expr": "mem_word & 0xFFFFFFFF"},
+    {"op_name": "LBU_RDATA", "mem_we": 0, "funct3": 4, "norm_rule": "lbu_op",  "expr": "mem_byte & 0xFF"},
+    {"op_name": "LHU_RDATA", "mem_we": 0, "funct3": 5, "norm_rule": "lhu_op",  "expr": "mem_half & 0xFFFF"},
+    {"op_name": "MISALIGN_LH", "norm_rule": "MISALIGNED_LDST_EEI_DEPENDENT_BEHAVIOR", "expr": "1 if addr & 1 else 0"},
+    {"op_name": "MISALIGN_LW", "norm_rule": "MISALIGNED_LDST_EEI_DEPENDENT_BEHAVIOR", "expr": "1 if addr & 3 else 0"}
+  ]
+}

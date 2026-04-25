@@ -1,0 +1,25 @@
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# 本地环境配置
+.env
+*.local
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+
+# 运行产物
+runs/
+*.vcd
+
+# 本地代理过程文件
+.codex/
