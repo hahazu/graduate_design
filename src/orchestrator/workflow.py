@@ -1234,11 +1234,21 @@ class WorkflowOrchestrator:
         consecutive_same_failure = 0
         last_failure_class = str(debug_review.get("failure_class", ""))
         recent_kinds: list[str] = [str(debug_review.get("primary_kind", "") or "")]
+        oscillation_regen_remaining = 0
 
         for _ in range(round_budget):
             next_round = current_round + 1
             stage_name = f"repair_round_{next_round}"
             self._emit_progress("workflow.stage.started", {"stage": stage_name})
+
+            # 振荡保护：命中后连续 2 轮强制 regen_both，防止下轮 DebugReviewer 覆盖注入
+            if oscillation_regen_remaining > 0:
+                debug_review = self._normalize_review({
+                    **debug_review,
+                    "primary_owner": "shared",
+                    "rerun_plan": "regen_both",
+                })
+                oscillation_regen_remaining -= 1
 
             before_snapshot = self._collect_repair_snapshot(run_dir, debug_review)
             repair_brief = self._build_compact_repair_brief(debug_review)
@@ -1288,6 +1298,7 @@ class WorkflowOrchestrator:
 
             recent_kinds.append(str(debug_review.get("primary_kind", "") or ""))
             if self._is_failure_oscillation(recent_kinds):
+                oscillation_regen_remaining = 2
                 debug_review = self._normalize_review(
                     {
                         **debug_review,

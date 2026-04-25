@@ -124,7 +124,7 @@ class DebugReviewerAgent(BaseAgent):
             text, tool_names, llm_calls, _ = self._run_tool_loop(
                 initial_prompt=prompt,
                 context=context,
-                max_iter=2,
+                max_iter=3,
                 max_tokens=3500,
                 llm_max_retries=1,
             )

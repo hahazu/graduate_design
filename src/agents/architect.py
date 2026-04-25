@@ -167,7 +167,7 @@ RTL Engineer 和 VE 都依赖这些字段保持实现一致，请认真填写。
                 initial_prompt=prompt,
                 context=context,
                 max_iter=2,
-                max_tokens=2048,
+                max_tokens=4096,
                 llm_max_retries=1,
                 stop_after_successful_tools={"submit_spec"},
             )

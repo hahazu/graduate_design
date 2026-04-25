@@ -54,6 +54,11 @@ _REPAIR_SYSTEM = """\
 - replace_text 适合时可以连续调用多次；不要因为一个局部错误就重写整个 tb.v
 - 若必须重写，仍保持轻量 harness 风格与 Verilog-2001 兼容
 - 最终 testbench 必须继续输出 SIM_PASS 或 SIM_FAIL
+
+replace_text 退出规则（必须遵守）：
+- 若 replace_text 对同一错误连续失败（返回 [错误]）超过 2 次，立即放弃局部修补，改用 check_and_write_tb 全量重写
+- 若多次 replace_text 后编译/仿真仍失败，说明问题不是局部的，立即切换为 check_and_write_tb 全量重写
+- 不要无限次局部修补；当局部修补明显无效时，果断全量重写比继续打补丁更高效
 """
 
 
@@ -166,11 +171,18 @@ class VerificationEngineerAgent(BaseAgent):
                 stop_after_successful_tools={"check_and_write_tb"},
             )
             tb_path = run_dir / "artifacts" / "tb.v"
-            success = (
-                any(name in {"check_and_write_tb", "replace_text"} for name in tool_names)
-                and tb_path.exists()
-                and tb_path.stat().st_size > 0
-            )
+            if is_repair:
+                success = (
+                    any(name in {"check_and_write_tb", "replace_text"} for name in tool_names)
+                    and tb_path.exists()
+                    and tb_path.stat().st_size > 0
+                )
+            else:
+                success = (
+                    "check_and_write_tb" in tool_names
+                    and tb_path.exists()
+                    and tb_path.stat().st_size > 0
+                )
             return AgentResult(
                 role=self.role_name,
                 success=success,
@@ -224,7 +236,7 @@ class VerificationEngineerAgent(BaseAgent):
                 self._clip_text(module_code, _MODULE_SNIPPET_LIMIT) or "// module.v 缺失",
                 "",
                 "[结构化 findings]",
-                self._clip_text(repair_brief, _REPAIR_BRIEF_LIMIT) or "未提供",
+                repair_brief or "未提供",
                 "",
                 "[当前 testbench]",
                 self._clip_text(current_tb, _CURRENT_TB_LIMIT) or "// 当前 tb.v 缺失",
@@ -305,13 +317,7 @@ class VerificationEngineerAgent(BaseAgent):
         if not path.exists():
             return ""
         text = path.read_text(encoding="utf-8")
-        header_lines: list[str] = []
-        for line in text.splitlines():
-            header_lines.append(line)
-            if ");" in line:
-                break
-        header = "\n".join(header_lines).strip()
-        return header or text
+        return text[:_MODULE_SNIPPET_LIMIT]
 
     @staticmethod
     def _read_tb(run_dir: Path) -> str:
